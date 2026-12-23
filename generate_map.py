@@ -299,101 +299,106 @@ def main():
     # City boundaries
     city_line_lats, city_line_lons = build_city_lines(city_geojson)
 
-    # Create figure
-    fig = go.Figure()
+    # Draw geographic features as SVG elements for browser embedding.
+    import math
+    from html import escape
 
-    # 1. Bivariate Choropleth - ALL tracts
-    fig.add_trace(go.Choroplethmap(
-        geojson=tract_geojson,
-        locations=tract_ids,
-        z=tract_bins,
-        featureidkey="properties.GEOID",
-        colorscale=[[i/8, bivariate_colors[i//3][i%3]] for i in range(9)],
-        zmin=0,
-        zmax=8,
-        marker_opacity=0.7,
-        marker_line_width=0.3,
-        marker_line_color="#444444",
-        showscale=False,
-        hovertemplate=(
-            "<b>Tract: %{location}</b><br>"
-            "City: %{customdata[0]}<br>"
-            "Housing Need Score: %{customdata[1]:.3f}<br>"
-            "CES Percentile: %{customdata[2]:.1f}%<br>"
-            "Poverty Percentile: %{customdata[3]:.1f}%<br>"
-            "Income Percentile: %{customdata[4]:.1f}%<br>"
-            "Rent Burden Percentile: %{customdata[5]:.1f}%<br>"
-            "Affordable Units: %{customdata[6]:,}<br>"
-            "Programs: %{customdata[7]}<br>"
-            "Underserved: %{customdata[8]}"
-            "<extra></extra>"
-        ),
-        customdata=list(zip(
-            tract_cities, tract_scores, tract_ces_pct, tract_poverty_pct,
-            tract_income_pct, tract_rent_burden_pct, tract_units, tract_programs,
-            ["Yes" if u else "No" for u in tract_underserved]
-        )),
-        name="Housing Need × CES 5.0",
-        visible=True,
-        showlegend=False,
-    ))
+    def project(lon, lat):
+        return ((lon + 118.5) * math.cos(math.radians(33.7)) * 1000,
+                (34.1 - lat) * 1000)
 
-    # 2. Affordable housing circles
-    fig.add_trace(go.Scattermap(
-        lat=circle_lats,
-        lon=circle_lons,
-        mode="markers",
-        marker=dict(
-            size=circle_sizes,
-            color=circle_colors,
-            opacity=0.9,
-            sizemode="diameter",
-        ),
-        customdata=circle_hover,
-        hovertemplate="%{customdata}<extra></extra>",
-        name="Affordable Housing Locations",
-        visible=True,
-        showlegend=False,
-    ))
+    def geometry_path(geometry):
+        if not geometry or geometry.get("type") not in ("Polygon", "MultiPolygon"):
+            return ""
+        polygons = geometry["coordinates"]
+        if geometry["type"] == "Polygon":
+            polygons = [polygons]
+        parts = []
+        for polygon in polygons:
+            for ring in polygon:
+                points = [project(c[0], c[1]) for c in ring]
+                if points:
+                    parts.append("M" + " L".join(f"{x:.3f},{y:.3f}" for x, y in points) + " Z")
+        return " ".join(parts)
 
-    # 3. City boundaries
-    fig.add_trace(go.Scattermap(
-        lat=city_line_lats,
-        lon=city_line_lons,
-        mode="lines",
-        line=dict(width=1.5, color="#1A5276"),
-        name="City Boundaries",
-        visible=True,
-        showlegend=False,
-        hoverinfo="skip",
-    ))
-
-    # Full screen layout
-    fig.update_layout(
-        map=dict(
-            style="carto-positron",
-            center=dict(lat=33.74, lon=-117.87),
-            zoom=9.5,
-        ),
-        margin=dict(l=0, r=0, t=0, b=0),
-        height=900,
-        showlegend=False,
-    )
-
-    # Write base HTML
-    fig.write_html(
-        OUTPUT_PATH,
-        config={"scrollZoom": True, "displayModeBar": False},
-        include_plotlyjs="cdn",
-        full_html=True,
-        auto_open=False,
-    )
-
-    print(f"Saved base map to {OUTPUT_PATH}")
-
-    # Read HTML and inject layer toggle controls + LEGEND
-    with open(OUTPUT_PATH, "r") as f:
-        html = f.read()
+    features = tract_geojson.get("features", [])
+    paths = [geometry_path(f.get("geometry")) for f in features]
+    coords = []
+    for feature in features:
+        g = feature.get("geometry") or {}
+        if g.get("type") == "Polygon":
+            polygons = [g["coordinates"]]
+        elif g.get("type") == "MultiPolygon":
+            polygons = g["coordinates"]
+        else:
+            continue
+        for polygon in polygons:
+            for ring in polygon:
+                coords.extend(project(c[0], c[1]) for c in ring)
+    if not coords:
+        raise ValueError("No tract polygons found")
+    xmin, ymin = min(x for x, y in coords), min(y for x, y in coords)
+    xmax, ymax = max(x for x, y in coords), max(y for x, y in coords)
+    pad = max(xmax - xmin, ymax - ymin) * 0.08
+    view = f"{xmin-pad:.3f} {ymin-pad:.3f} {xmax-xmin+2*pad:.3f} {ymax-ymin+2*pad:.3f}"
+    colors = [c for row in bivariate_colors for c in row]
+    elements = []
+    for i, path in enumerate(paths):
+        if not path:
+            continue
+        bin_value = tract_bins[i]
+        color = colors[int(bin_value)] if bin_value is not None and 0 <= int(bin_value) < 9 else "#e5e5e5"
+        title = escape(f"Tract {tract_ids[i]} | {tract_cities[i]} | Housing need score: {tract_scores[i]} | Affordable units: {tract_units[i]} | Programs: {tract_programs[i]} | CES percentile: {tract_ces_pct[i]}")
+        elements.append(f'<path d="{path}" fill="{color}" fill-rule="evenodd" stroke="#888" stroke-width="0.18"><title>{title}</title></path>')
+    tract_svg = "".join(elements)
+    markers = []
+    for lat, lon, size, hover in zip(circle_lats, circle_lons, circle_sizes, circle_hover):
+        x, y = project(lon, lat)
+        title = escape(hover.replace("<br>", " | ").replace("<b>", "").replace("</b>", ""))
+        markers.append(f'<circle cx="{x:.3f}" cy="{y:.3f}" r="{size*0.035:.2f}" fill="#d95a00" stroke="white" stroke-width="0.2"><title>{title}</title></circle>')
+    city_paths = []
+    for f in city_geojson.get("features", []):
+        path = geometry_path(f.get("geometry"))
+        if path:
+            city_paths.append(f'<path d="{path}" fill="none" stroke="#1a5276" stroke-width="0.35"/>')
+    html = f'''<!DOCTYPE html><html><head><meta charset="utf-8">
+    <style>
+    html,body {{ margin:0; background:#f2f2f2; font-family:Arial,sans-serif; }}
+    #housing-map {{ display:block; width:100%; height:900px; touch-action:none; }}
+    .map-tools {{ position:fixed; bottom:18px; left:18px; z-index:10; }}
+    .map-tools button {{ padding:8px 12px; cursor:pointer; }}
+    </style></head><body>
+    <svg id="housing-map" xmlns="http://www.w3.org/2000/svg" viewBox="{view}">
+    <g id="layer-0">{tract_svg}</g>
+    <g id="layer-1">{"".join(markers)}</g>
+    <g id="layer-2" pointer-events="none">{"".join(city_paths)}</g>
+    </svg>
+    <div class="map-tools"><button onclick="zoomMap(0.8)">+</button>
+    <button onclick="zoomMap(1.25)">−</button><button onclick="resetMap()">Reset</button></div>
+    <script>
+    const svg = document.getElementById("housing-map");
+    const initial = svg.getAttribute("viewBox");
+    function resetMap() {{ svg.setAttribute("viewBox", initial); }}
+    function zoomMap(factor) {{
+      const v = svg.viewBox.baseVal;
+      const w = v.width * factor, h = v.height * factor;
+      svg.setAttribute("viewBox", [v.x+(v.width-w)/2,v.y+(v.height-h)/2,w,h].join(" "));
+    }}
+    let drag = null;
+    svg.addEventListener("pointerdown", e => {{
+      const p = new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+      drag = {{x:p.x,y:p.y}}; svg.setPointerCapture(e.pointerId);
+    }});
+    svg.addEventListener("pointermove", e => {{
+      if (!drag) return;
+      const p = new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+      const v = svg.viewBox.baseVal;
+      svg.setAttribute("viewBox", [v.x+drag.x-p.x,v.y+drag.y-p.y,v.width,v.height].join(" "));
+    }});
+    svg.addEventListener("pointerup", () => drag = null);
+    svg.addEventListener("pointercancel", () => drag = null);
+    </script>'''
+    print(f"Prepared SVG map with {len(paths)} tracts and {len(markers)} housing markers")
 
     legend_html = '''
 <style>
@@ -596,15 +601,13 @@ def main():
 </div>
 <script>
 function toggleLayer(traceIndex, visible) {
-    var plotDiv = document.querySelector('.plotly-graph-div');
-    if (plotDiv && plotDiv.data) {
-        Plotly.restyle(plotDiv, {visible: visible}, [traceIndex]);
-    }
+    var layer = document.getElementById('layer-' + traceIndex);
+    if (layer) layer.style.display = visible ? '' : 'none';
 }
 </script>
 '''
 
-    html = html.replace('</body>', legend_html + '\n</body>')
+    html += legend_html + '\n</body></html>'
 
     with open(OUTPUT_PATH, "w") as f:
         f.write(html)
