@@ -371,7 +371,7 @@ def main():
     # Full screen layout
     fig.update_layout(
         map=dict(
-            style="https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
+            style="open-street-map",
             center=dict(lat=33.74, lon=-117.87),
             zoom=9.5,
         ),
