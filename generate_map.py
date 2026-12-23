@@ -299,106 +299,104 @@ def main():
     # City boundaries
     city_line_lats, city_line_lons = build_city_lines(city_geojson)
 
-    # Draw geographic features as SVG elements for browser embedding.
-    import math
-    from html import escape
+    # Leaflet uses browser SVG paths for the data and raster tiles for the basemap.
+    marker_data = [
+        {"lat": lat, "lon": lon, "size": size, "hover": hover}
+        for lat, lon, size, hover in zip(circle_lats, circle_lons, circle_sizes, circle_hover)
+    ]
+    tract_data = [
+        {"id": tract_ids[i], "bin": tract_bins[i], "city": tract_cities[i],
+         "score": tract_scores[i], "ces": tract_ces_pct[i],
+         "poverty": tract_poverty_pct[i], "income": tract_income_pct[i],
+         "rent": tract_rent_burden_pct[i], "units": tract_units[i],
+         "programs": tract_programs[i], "underserved": tract_underserved[i]}
+        for i in range(len(tract_ids))
+    ]
 
-    def project(lon, lat):
-        return ((lon + 118.5) * math.cos(math.radians(33.7)) * 1000,
-                (34.1 - lat) * 1000)
+    def js_json(value):
+        return json.dumps(value, ensure_ascii=True, allow_nan=False, default=str).replace("<", chr(92) + "u003c")
 
-    def geometry_path(geometry):
-        if not geometry or geometry.get("type") not in ("Polygon", "MultiPolygon"):
-            return ""
-        polygons = geometry["coordinates"]
-        if geometry["type"] == "Polygon":
-            polygons = [polygons]
-        parts = []
-        for polygon in polygons:
-            for ring in polygon:
-                points = [project(c[0], c[1]) for c in ring]
-                if points:
-                    parts.append("M" + " L".join(f"{x:.3f},{y:.3f}" for x, y in points) + " Z")
-        return " ".join(parts)
-
-    features = tract_geojson.get("features", [])
-    paths = [geometry_path(f.get("geometry")) for f in features]
-    coords = []
-    for feature in features:
-        g = feature.get("geometry") or {}
-        if g.get("type") == "Polygon":
-            polygons = [g["coordinates"]]
-        elif g.get("type") == "MultiPolygon":
-            polygons = g["coordinates"]
-        else:
-            continue
-        for polygon in polygons:
-            for ring in polygon:
-                coords.extend(project(c[0], c[1]) for c in ring)
-    if not coords:
-        raise ValueError("No tract polygons found")
-    xmin, ymin = min(x for x, y in coords), min(y for x, y in coords)
-    xmax, ymax = max(x for x, y in coords), max(y for x, y in coords)
-    pad = max(xmax - xmin, ymax - ymin) * 0.08
-    view = f"{xmin-pad:.3f} {ymin-pad:.3f} {xmax-xmin+2*pad:.3f} {ymax-ymin+2*pad:.3f}"
-    colors = [c for row in bivariate_colors for c in row]
-    elements = []
-    for i, path in enumerate(paths):
-        if not path:
-            continue
-        bin_value = tract_bins[i]
-        color = colors[int(bin_value)] if bin_value is not None and 0 <= int(bin_value) < 9 else "#e5e5e5"
-        title = escape(f"Tract {tract_ids[i]} | {tract_cities[i]} | Housing need score: {tract_scores[i]} | Affordable units: {tract_units[i]} | Programs: {tract_programs[i]} | CES percentile: {tract_ces_pct[i]}")
-        elements.append(f'<path d="{path}" fill="{color}" fill-rule="evenodd" stroke="#888" stroke-width="0.18"><title>{title}</title></path>')
-    tract_svg = "".join(elements)
-    markers = []
-    for lat, lon, size, hover in zip(circle_lats, circle_lons, circle_sizes, circle_hover):
-        x, y = project(lon, lat)
-        title = escape(hover.replace("<br>", " | ").replace("<b>", "").replace("</b>", ""))
-        markers.append(f'<circle cx="{x:.3f}" cy="{y:.3f}" r="{size*0.035:.2f}" fill="#d95a00" stroke="white" stroke-width="0.2"><title>{title}</title></circle>')
-    city_paths = []
-    for f in city_geojson.get("features", []):
-        path = geometry_path(f.get("geometry"))
-        if path:
-            city_paths.append(f'<path d="{path}" fill="none" stroke="#1a5276" stroke-width="0.35"/>')
-    html = f'''<!DOCTYPE html><html><head><meta charset="utf-8">
+    template = r'''<!DOCTYPE html><html><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <style>
-    html,body {{ margin:0; background:#f2f2f2; font-family:Arial,sans-serif; }}
-    #housing-map {{ display:block; width:100%; height:900px; touch-action:none; }}
-    .map-tools {{ position:fixed; bottom:18px; left:18px; z-index:10; }}
-    .map-tools button {{ padding:8px 12px; cursor:pointer; }}
-    </style></head><body>
-    <svg id="housing-map" xmlns="http://www.w3.org/2000/svg" viewBox="{view}">
-    <g id="layer-0">{tract_svg}</g>
-    <g id="layer-1">{"".join(markers)}</g>
-    <g id="layer-2" pointer-events="none">{"".join(city_paths)}</g>
-    </svg>
-    <div class="map-tools"><button onclick="zoomMap(0.8)">+</button>
-    <button onclick="zoomMap(1.25)">−</button><button onclick="resetMap()">Reset</button></div>
+    html,body { margin:0; background:#e4e8ea; font-family:Arial,sans-serif; }
+    #housing-map { width:100%; height:900px; }
+    .leaflet-tooltip { font:13px/1.5 Arial,sans-serif; background:#25333d; color:white; border:0; border-radius:6px; padding:9px 12px; }
+    .leaflet-tooltip-top:before { border-top-color:#25333d; }
+    .leaflet-control-attribution { font-size:10px; }
+    .map-reset { background:white; border:1px solid #bbb; border-radius:4px; padding:7px 10px; cursor:pointer; }
+    </style></head><body><div id="housing-map"></div>
     <script>
-    const svg = document.getElementById("housing-map");
-    const initial = svg.getAttribute("viewBox");
-    function resetMap() {{ svg.setAttribute("viewBox", initial); }}
-    function zoomMap(factor) {{
-      const v = svg.viewBox.baseVal;
-      const w = v.width * factor, h = v.height * factor;
-      svg.setAttribute("viewBox", [v.x+(v.width-w)/2,v.y+(v.height-h)/2,w,h].join(" "));
-    }}
-    let drag = null;
-    svg.addEventListener("pointerdown", e => {{
-      const p = new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
-      drag = {{x:p.x,y:p.y}}; svg.setPointerCapture(e.pointerId);
-    }});
-    svg.addEventListener("pointermove", e => {{
-      if (!drag) return;
-      const p = new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
-      const v = svg.viewBox.baseVal;
-      svg.setAttribute("viewBox", [v.x+drag.x-p.x,v.y+drag.y-p.y,v.width,v.height].join(" "));
-    }});
-    svg.addEventListener("pointerup", () => drag = null);
-    svg.addEventListener("pointercancel", () => drag = null);
+    const features = __FEATURES__;
+    const data = __DATA__;
+    const markers = __MARKERS__;
+    const colors = __COLORS__;
+    const map = L.map("housing-map", {preferCanvas:false}).setView([33.74,-117.87],9);
+    L.tileLayer("https://basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}.png", {
+      maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+    }).addTo(map);
+    map.createPane("labels");
+    map.getPane("labels").style.zIndex=650;
+    map.getPane("labels").style.pointerEvents="none";
+    L.tileLayer("https://basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}.png", {
+      pane:"labels", maxZoom:19
+    }).addTo(map);
+    const safe = x => String(x ?? "No data").replace(/[&<>"']/g, c => ({
+      "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+    })[c]);
+    function detail(rows) {
+      return rows.map(([k,v],i) => (i===0 ? "<b>"+safe(v)+"</b>" : safe(k)+": "+safe(v))).join("<br>");
+    }
+    const tracts = L.geoJSON(features, {
+      style: f => {
+        const b = data[f.properties._index].bin;
+        return {color:"#777",weight:0.55,opacity:0.8,fillColor:b>=0 && b<9 ? colors[b] : "#ddd",fillOpacity:0.60};
+      },
+      onEachFeature: (f,l) => {
+        const d=data[f.properties._index];
+        const content=detail([["","Tract "+d.id],["City",d.city],["Housing Need Score",d.score],
+          ["CES Percentile",d.ces],["Poverty Percentile",d.poverty],["Income Percentile",d.income],
+          ["Rent Burden Percentile",d.rent],["Affordable Units",d.units],["Programs",d.programs],
+          ["Underserved",d.underserved ? "Yes" : "No"]]);
+        l.bindTooltip(content,{sticky:true});
+        l.bindPopup(content);
+        l.on("mouseover",()=>l.setStyle({weight:1.6,color:"#34495e"}));
+        l.on("mouseout",()=>tracts.resetStyle(l));
+      }
+    }).addTo(map);
+    const homes = L.layerGroup().addTo(map);
+    markers.forEach(d => {
+      const content=d.hover.split("<br>").map(x => x.replace(/<\/?b>/g,"")).map(safe).join("<br>");
+      L.circleMarker([d.lat,d.lon],{radius:d.size/2, color:"#fff",weight:0.7,
+        fillColor:"#d95a00",fillOpacity:0.87}).bindTooltip(content,{sticky:true}).bindPopup(content).addTo(homes);
+    });
+    const cities = L.geoJSON(__CITIES__, {interactive:false,style:{color:"#1a5276",weight:1.5,fill:false}}).addTo(map);
+    const mapLayers = [tracts,homes,cities];
+    function toggleLayer(i,visible) { if (visible) mapLayers[i].addTo(map); else map.removeLayer(mapLayers[i]); }
+    function fitMap() {
+      const wide=map.getSize().x>750;
+      map.fitBounds(tracts.getBounds(),{paddingTopLeft:[25,25],paddingBottomRight:[wide?275:25,30],maxZoom:12});
+    }
+    fitMap();
+    const reset=L.control({position:"bottomleft"});
+    reset.onAdd=() => {
+      const button=L.DomUtil.create("button","map-reset");
+      button.textContent="Reset view";
+      L.DomEvent.disableClickPropagation(button);
+      L.DomEvent.on(button,"click",fitMap);
+      return button;
+    };
+    reset.addTo(map);
     </script>'''
-    print(f"Prepared SVG map with {len(paths)} tracts and {len(markers)} housing markers")
+    for i, feature in enumerate(tract_geojson["features"]):
+        feature.setdefault("properties", {})["_index"] = i
+    html = (template.replace("__FEATURES__", js_json(tract_geojson))
+            .replace("__DATA__", js_json(tract_data))
+            .replace("__MARKERS__", js_json(marker_data))
+            .replace("__COLORS__", js_json([c for row in bivariate_colors for c in row]))
+            .replace("__CITIES__", js_json(city_geojson)))
 
     legend_html = '''
 <style>
@@ -599,12 +597,7 @@ def main():
         </div>
     </div>
 </div>
-<script>
-function toggleLayer(traceIndex, visible) {
-    var layer = document.getElementById('layer-' + traceIndex);
-    if (layer) layer.style.display = visible ? '' : 'none';
-}
-</script>
+
 '''
 
     html += legend_html + '\n</body></html>'
