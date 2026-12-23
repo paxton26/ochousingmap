@@ -20,7 +20,11 @@ guide = """
   <summary>About this map</summary>
   <p>The Orange County Housing Need &amp; Environmental Burden Map compares CalEnviroScreen (CES) 5.0 and the Housing Need Indicator by census tract. Orange circles show affordable units.</p>
   <p>CES is shown by color family. Green represents low environmental burden, yellow represents medium burden, and red represents high burden.</p>
-  <p>The Housing Need Indicator uses Census housing data, including rent burden, household income, and poverty. Within each color family, lighter shades show lower housing need and more vivid shades show higher need.</p>
+  <p>Within each color family, lighter shades show lower housing need and more vivid shades show higher need.</p>
+  <p><strong>How the Housing Need Score was created</strong></p>
+  <p><strong>Need score = 0.40 × Rent burden + 0.25 × (1 − Income percentile) + 0.35 × Poverty percentile</strong></p>
+  <p>Inputs use a 0–1 scale. Rent burden receives the largest weight because it captures housing costs relative to income. Poverty reflects economic hardship. Income is reversed so lower incomes increase the score. These weights reflect the priorities of this indicator. Higher scores indicate greater housing need.</p>
+  <p>CES is classified separately. The need score is grouped into low, medium and high need for the map.</p>
   <p>Larger orange circles represent more affordable units in a tract. Smaller circles represent fewer units. Circles are placed at tract centers.</p>
   <p><strong>How the bivariate score is calculated</strong></p>
   <p><strong>Bivariate bin = 3 × CES bin + Need bin</strong></p>
