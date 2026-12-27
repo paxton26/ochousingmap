@@ -57,25 +57,26 @@ html = html.replace("</head>", """<style>
 .weight-controls button{border:1px solid #ccd4db;background:#f4f6f8;border-radius:5px;padding:6px 9px;cursor:pointer}
 </style></head>""")
 slider_script = r"""
-    const cesByIndex = new Map(data.map((d,i) => [i, Math.floor(Number(d.bin)/3)]));
-    window.updateNeedWeights = function() {
-      const raw = [Number(document.getElementById("rent-weight").value), Number(document.getElementById("income-weight").value), Number(document.getElementById("poverty-weight").value)];
-      const total = raw.reduce((a,b) => a+b, 0), result = document.getElementById("weight-result");
-      if (!total) { result.textContent = "Set at least one weight above zero."; return; }
-      const w = raw.map(x => x/total);
-      ["rent","income","poverty"].forEach((name,i) => document.getElementById(name+"-weight-value").textContent = (w[i]*100).toFixed(1)+"%");
-      const valid = data.map((d,i)=>({d,i})).filter(x => x.d.bin >= 0 && x.d.rent != null && x.d.income != null && x.d.poverty != null);
-      const scores = valid.map(x => w[0]*Number(x.d.rent)+w[1]*(1-Number(x.d.income))+w[2]*Number(x.d.poverty));
-      const order = scores.map((score,i)=>({score,i})).sort((a,b)=>a.score-b.score), bins = new Array(scores.length);
-      order.forEach((x,rank)=>bins[x.i]=Math.min(2,Math.floor(rank*3/scores.length)));
-      const byIndex = new Map(valid.map((x,j)=>[x.i,bins[j]]));
-      tracts.eachLayer(layer => { const i=layer.feature.properties._index, d=data[i]; if(d.bin<0 || !byIndex.has(i)) return; const b=cesByIndex.get(i)*3+byIndex.get(i); d.bin=b; layer.setStyle({fillColor:colors[b]}); });
-      result.textContent = "Weights total 100%. Tract colors reflect these settings.";
-    };
-    ["rent-weight","income-weight","poverty-weight"].forEach(id=>document.getElementById(id).addEventListener("input",window.updateNeedWeights));
-    document.getElementById("reset-weights").addEventListener("click",()=>{["rent-weight","income-weight","poverty-weight"].forEach(id=>document.getElementById(id).value=33);window.updateNeedWeights();});
-    window.updateNeedWeights();
+      const cesByIndex = new Map(data.map((d,i) => [i, Math.floor(Number(d.bin)/3)]));
+      window.updateNeedWeights = function() {
+        const raw = [Number(document.getElementById("rent-weight").value), Number(document.getElementById("income-weight").value), Number(document.getElementById("poverty-weight").value)];
+        const total = raw.reduce((a,b) => a+b, 0), result = document.getElementById("weight-result");
+        if (!total) { result.textContent = "Set at least one weight above zero."; return; }
+        const w = raw.map(x => x/total);
+        ["rent","income","poverty"].forEach((name,i) => document.getElementById(name+"-weight-value").textContent = (w[i]*100).toFixed(1)+"%");
+        const valid = data.map((d,i)=>({d,i})).filter(x => x.d.bin >= 0 && x.d.rent != null && x.d.income != null && x.d.poverty != null);
+        const scores = valid.map(x => w[0]*Number(x.d.rent)+w[1]*(1-Number(x.d.income))+w[2]*Number(x.d.poverty));
+        const order = scores.map((score,i)=>({score,i})).sort((a,b)=>a.score-b.score), bins = new Array(scores.length);
+        order.forEach((x,rank)=>bins[x.i]=Math.min(2,Math.floor(rank*3/scores.length)));
+        const byIndex = new Map(valid.map((x,j)=>[x.i,bins[j]]));
+        tracts.eachLayer(layer => { const i=layer.feature.properties._index, d=data[i]; if(d.bin<0 || !byIndex.has(i)) return; const b=cesByIndex.get(i)*3+byIndex.get(i); d.bin=b; layer.setStyle({fillColor:colors[b]}); });
+        result.textContent = "Weights total 100%. Tract colors reflect these settings.";
+      };
+      ["rent-weight","income-weight","poverty-weight"].forEach(id=>document.getElementById(id).addEventListener("input",window.updateNeedWeights));
+      document.getElementById("reset-weights").addEventListener("click",()=>{["rent-weight","income-weight","poverty-weight"].forEach(id=>document.getElementById(id).value=33);window.updateNeedWeights();});
+      window.updateNeedWeights();
 """
 if "window.updateNeedWeights = function()" not in html:
-    html = html.replace("    fitMap();", slider_script + chr(10) + "    fitMap();", 1)
+    slider_init = "    document.addEventListener('DOMContentLoaded', function() {" + slider_script + "    });" + chr(10)
+    html = html.replace("    fitMap();", slider_init + "    fitMap();", 1)
 components.html(html, height=950, scrolling=False)
