@@ -19,12 +19,38 @@ controls = """
 <label>Rent burden <output id="rent-weight-value">33.3%</output><input id="rent-weight" type="range" min="0" max="100" value="33"></label>
 <label>Lower income <output id="income-weight-value">33.3%</output><input id="income-weight" type="range" min="0" max="100" value="33"></label>
 <label>Poverty <output id="poverty-weight-value">33.3%</output><input id="poverty-weight" type="range" min="0" max="100" value="33"></label>
-<button type="button" id="reset-weights">Reset to equal weights</button><p id="weight-result">Need categories use equal weights.</p></section>
+<button type="button" id="reset-weights">Reset to equal weights</button><p id="weight-result">Need categories use equal weights.</p>
+</section>
+"""
+full_guide = """
+<details class="map-guide" open><summary>About this map</summary>
+<p>The Orange County Housing Need &amp; Environmental Burden Map compares CalEnviroScreen (CES) 5.0 and the Housing Need Indicator by census tract. Orange circles show affordable units.</p>
+<p>CES is shown by color family: green is low environmental burden, yellow is medium, and red is high. Within each family, lighter shades show lower housing need and more vivid shades show higher need.</p>
+<p><strong>How the Housing Need Score was created</strong></p>
+<p><strong>Need score = 0.40 × Rent burden + 0.25 × (1 − Income percentile) + 0.35 × Poverty percentile</strong></p>
+<p>Inputs use a 0–1 scale. Rent burden receives the largest weight because it captures housing costs relative to income. Poverty reflects economic hardship. Income is reversed so lower incomes increase the score. The weights reflect the priorities of this indicator. Higher scores indicate greater housing need. CES is classified separately.</p>
+<p><strong>Weight sensitivity check</strong></p>
+<p>For 595 tracts, four alternatives kept 89.7%–95.1% in the same need category. Spearman rank correlations with the published scores ranged from 0.980 to 0.995. The broad ranking is stable, while some tract classifications depend on the weights.</p>
+<p>Larger orange circles represent more affordable units in a tract. Circles are placed at tract centers.</p>
+<p><strong>How the bivariate score is calculated</strong></p>
+<p><strong>Bivariate bin = 3 × CES bin + Need bin</strong></p>
+<p>Each bin is 0 for low, 1 for medium, or 2 for high. The result ranges from 0 to 8 and selects a cell in the legend.</p>
+<p><strong>Sources</strong></p>
+<p><a href="https://oehha.ca.gov/calenviroscreen" target="_blank" rel="noopener">CalEnviroScreen</a> and Census housing data.</p>
+<p>Affordable units come from the <a href="https://housing.oc.gov/page/affordable-housing-rental-list" target="_blank" rel="noopener">OC Affordable Rental Housing List</a> and <a href="https://www.treasurer.ca.gov/ctcac/history" target="_blank" rel="noopener">California Tax Credit Allocation Committee project lists</a> (1989–2025 YTD).</p>
+</details>
 """
 if 'id="rent-weight"' not in html:
-    html = html.replace("</details>", controls + "</details>", 1)
+    if 'class="map-guide"' in html:
+        html = html.replace("</details>", controls + "</details>", 1)
+    else:
+        panel = full_guide.replace("</details>", controls + "</details>")
+        insert_at = html.rfind("</div>")
+        html = html[:insert_at] + panel + html[insert_at:]
 html = html.replace("</head>", """<style>
 .layer-controls{max-height:calc(100vh - 64px);overflow-y:auto}
+.map-guide{border-top:1px solid #ddd;margin-top:12px;padding-top:10px;max-width:310px;font:12px/1.45 Arial,sans-serif;color:#2d2d2d}
+.map-guide summary{font-weight:600;cursor:pointer}.map-guide p{margin:8px 0}.map-guide a{color:#1a5276}
 .weight-controls{border-top:1px solid #ddd;margin-top:12px;padding-top:10px;font:12px/1.45 Arial,sans-serif}
 .weight-controls p{margin:5px 0;color:#555}.weight-controls label{display:block;margin:7px 0}
 .weight-controls output{float:right;font-weight:600}.weight-controls input{display:block;width:100%;margin:4px 0;accent-color:#1a5276}
