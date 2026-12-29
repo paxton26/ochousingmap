@@ -47,6 +47,9 @@ if 'id="rent-weight"' not in html:
         panel = full_guide.replace("</details>", controls + "</details>")
         insert_at = html.rfind("</div>")
         html = html[:insert_at] + panel + html[insert_at:]
+if 'id="panel-toggle"' not in html:
+    toggle = '<button type="button" class="panel-toggle" id="panel-toggle" aria-expanded="true">Hide map panel</button>'
+    html = html.replace('<div class="layer-controls">', '<div class="layer-controls">' + toggle, 1)
 html = html.replace("</head>", """<style>
 .layer-controls{max-height:calc(100vh - 64px);overflow-y:auto}
 .map-guide{border-top:1px solid #ddd;margin-top:12px;padding-top:10px;max-width:310px;font:12px/1.45 Arial,sans-serif;color:#2d2d2d}
@@ -55,6 +58,9 @@ html = html.replace("</head>", """<style>
 .weight-controls p{margin:5px 0;color:#555}.weight-controls label{display:block;margin:7px 0}
 .weight-controls output{float:right;font-weight:600}.weight-controls input{display:block;width:100%;margin:4px 0;accent-color:#1a5276}
 .weight-controls button{border:1px solid #ccd4db;background:#f4f6f8;border-radius:5px;padding:6px 9px;cursor:pointer}
+.panel-toggle{display:block;width:100%;margin:0 0 10px;padding:7px 9px;border:1px solid #ccd4db;border-radius:5px;background:#f4f6f8;color:#222;font:600 12px Arial,sans-serif;text-align:left;cursor:pointer}
+.layer-controls.collapsed{min-width:0;width:138px;overflow:hidden}
+.layer-controls.collapsed>:not(.panel-toggle){display:none}
 </style></head>""")
 slider_script = r"""
       const cesByIndex = new Map(data.map((d,i) => [i, Math.floor(Number(d.bin)/3)]));
@@ -75,6 +81,8 @@ slider_script = r"""
       ["rent-weight","income-weight","poverty-weight"].forEach(id=>document.getElementById(id).addEventListener("input",window.updateNeedWeights));
       document.getElementById("reset-weights").addEventListener("click",()=>{["rent-weight","income-weight","poverty-weight"].forEach(id=>document.getElementById(id).value=33);window.updateNeedWeights();});
       window.updateNeedWeights();
+      const panel=document.querySelector(".layer-controls"), panelToggle=document.getElementById("panel-toggle");
+      panelToggle.addEventListener("click",()=>{const collapsed=panel.classList.toggle("collapsed");panelToggle.textContent=collapsed?"Show map panel":"Hide map panel";panelToggle.setAttribute("aria-expanded",String(!collapsed));});
 """
 if "window.updateNeedWeights = function()" not in html:
     slider_init = "    document.addEventListener('DOMContentLoaded', function() {" + slider_script + "    });" + chr(10)
