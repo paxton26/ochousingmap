@@ -3,7 +3,7 @@
 Orange County Affordable Housing Need Map Generator
 
 Generates a fullscreen interactive map with:
-- Bivariate choropleth: Housing Need Score × CalEnviroScreen 5.0
+- Bivariate choropleth: Housing Need Score × Pollution Burden percentile
 - Affordable housing locations (circles sized by units)
 - City boundaries
 - Layer toggle controls and bivariate legend
@@ -12,7 +12,7 @@ Data sources:
 - HousingCentersOCFinalData_updated.xlsx (All_Tracts_Scores sheet for pre-computed scores)
 - oc_tracts.geojson (tract boundaries)
 - oc_cities.geojson (city boundaries)
-- ces50_oc.json (CES 5.0 percentiles)
+- pollution_burden_oc.json (CES 5.0 Pollution Burden percentiles)
 - tract_centroids.json (tract centers for markers)
 
 Output: fullscreen_map.html
@@ -29,7 +29,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 XLSX_PATH = os.path.join(BASE_DIR, "HousingCentersOCFinalData_updated.xlsx")
 GEOJSON_PATH = os.path.join(BASE_DIR, "oc_tracts.geojson")
-CES_PATH = os.path.join(BASE_DIR, "ces50_oc.json")
+POLLUTION_PATH = os.path.join(BASE_DIR, "pollution_burden_oc.json")
 TRACT_CENTROIDS_PATH = os.path.join(BASE_DIR, "tract_centroids.json")
 CITY_BOUNDARIES_PATH = os.path.join(BASE_DIR, "oc_cities.geojson")
 OUTPUT_PATH = os.path.join(BASE_DIR, "fullscreen_map.html")
@@ -68,14 +68,12 @@ def load_all_tracts_scores():
     bivariate_bin_col = col_map.get("Bivariate Bin")
     bivariate_color_col = col_map.get("Bivariate Color")
     need_bin_col = col_map.get("Need Bin (0=Low,1=Med,2=High)")
-    ces_bin_col = col_map.get("CES Bin (0=Low,1=Med,2=High)")
     affordable_col = col_map.get("Affordable Units")
     programs_col = col_map.get("Programs")
     underserved_col = col_map.get("Underserved")
     rent_burden_col = col_map.get("Rent Burden %")
     income_pct_col = col_map.get("Median HH Income Percentile")
     poverty_pct_col = col_map.get("Poverty Line Percentile")
-    ces_pct_col = col_map.get("CalEnviroScreen 5.0 Percentile")
 
     scores = {}
     for row_idx in range(2, sheet.max_row + 1):
@@ -91,14 +89,12 @@ def load_all_tracts_scores():
             "bivariate_bin": number(sheet.cell(row=row_idx, column=bivariate_bin_col + 1).value),
             "bivariate_color": str(sheet.cell(row=row_idx, column=bivariate_color_col + 1).value or ""),
             "need_bin": number(sheet.cell(row=row_idx, column=need_bin_col + 1).value),
-            "ces_bin": number(sheet.cell(row=row_idx, column=ces_bin_col + 1).value),
             "units": number(sheet.cell(row=row_idx, column=affordable_col + 1).value) or 0,
             "programs": str(sheet.cell(row=row_idx, column=programs_col + 1).value or "None").strip(),
             "underserved": str(sheet.cell(row=row_idx, column=underserved_col + 1).value or "No").strip() == "Yes",
             "rent_burden_pct": number(sheet.cell(row=row_idx, column=rent_burden_col + 1).value),
             "income_pct": number(sheet.cell(row=row_idx, column=income_pct_col + 1).value),
             "poverty_pct": number(sheet.cell(row=row_idx, column=poverty_pct_col + 1).value),
-            "ces_pct": number(sheet.cell(row=row_idx, column=ces_pct_col + 1).value),
         }
 
     return scores
@@ -152,11 +148,11 @@ def load_short_tab_properties():
 
 
 def build_bivariate_colors():
-    """3x3 bivariate color matrix: CES (rows) x Housing Need (cols)."""
+    """3x3 bivariate color matrix: Pollution Burden (rows) x Need (cols)."""
     return [
-        ["#e8f5e9", "#a5d6a7", "#66bb6a"],   # CES Low: Need Low, Med, High
-        ["#fff9c4", "#ffeb3b", "#fdd835"],   # CES Med: Need Low, Med, High
-        ["#ffccbc", "#ff8a65", "#ef5350"],   # CES High: Need Low, Med, High
+        ["#e8f5e9", "#a5d6a7", "#66bb6a"],   # Pollution low: Need low, med, high
+        ["#fff9c4", "#ffeb3b", "#fdd835"],   # Pollution medium: Need low, med, high
+        ["#ffccbc", "#ff8a65", "#ef5350"],   # Pollution high: Need low, med, high
     ]
 
 
@@ -195,8 +191,8 @@ def main():
     with open(GEOJSON_PATH, "r") as stream:
         tract_geojson = json.load(stream)
 
-    with open(CES_PATH, "r") as stream:
-        ces50 = json.load(stream)
+    with open(POLLUTION_PATH, "r") as stream:
+        pollution_by_geoid = json.load(stream)
 
     with open(CITY_BOUNDARIES_PATH, "r") as stream:
         city_geojson = json.load(stream)
@@ -215,7 +211,8 @@ def main():
     tract_programs = []
     tract_units = []
     tract_underserved = []
-    tract_ces_pct = []
+    tract_pollution_pct = []
+    tract_pollution_bins = []
     tract_poverty_pct = []
     tract_income_pct = []
     tract_rent_burden_pct = []
@@ -233,7 +230,8 @@ def main():
             tract_ids.append(geoid)
             tract_bins.append(-1)
             tract_scores.append(0)
-            tract_ces_pct.append(None)
+            tract_pollution_pct.append(None)
+            tract_pollution_bins.append(-1)
             tract_cities.append("Unknown")
             tract_programs.append("No Data")
             tract_units.append(0)
@@ -243,14 +241,17 @@ def main():
             tract_rent_burden_pct.append(None)
         else:
             tract_ids.append(geoid)
-            bin_val = score_data["bivariate_bin"]
-            tract_bins.append(bin_val if bin_val is not None else -1)
+            pollution_pct = number(pollution_by_geoid.get(geoid))
+            pollution_bin = 0 if pollution_pct is not None and pollution_pct < 33.333333 else (1 if pollution_pct is not None and pollution_pct < 66.666667 else (2 if pollution_pct is not None else -1))
+            need_bin = int(score_data["need_bin"]) if score_data["need_bin"] is not None else -1
+            tract_bins.append(pollution_bin * 3 + need_bin if pollution_bin >= 0 and need_bin >= 0 else -1)
             tract_scores.append(score_data["score"])
             tract_cities.append(score_data["city"])
             tract_programs.append(score_data["programs"])
             tract_units.append(score_data["units"])
             tract_underserved.append(score_data["underserved"])
-            tract_ces_pct.append(score_data["ces_pct"])
+            tract_pollution_pct.append(pollution_pct)
+            tract_pollution_bins.append(pollution_bin)
             tract_poverty_pct.append(score_data["poverty_pct"])
             tract_income_pct.append(score_data["income_pct"])
             tract_rent_burden_pct.append(score_data["rent_burden_pct"])
@@ -306,7 +307,8 @@ def main():
     ]
     tract_data = [
         {"id": tract_ids[i], "bin": tract_bins[i], "city": tract_cities[i],
-         "score": tract_scores[i], "ces": tract_ces_pct[i],
+         "score": tract_scores[i], "pollution": tract_pollution_pct[i],
+         "pollutionBin": tract_pollution_bins[i],
          "poverty": tract_poverty_pct[i], "income": tract_income_pct[i],
          "rent": tract_rent_burden_pct[i], "units": tract_units[i],
          "programs": tract_programs[i], "underserved": tract_underserved[i]}
@@ -357,7 +359,7 @@ def main():
       onEachFeature: (f,l) => {
         const d=data[f.properties._index];
         const content=detail([["","Tract "+d.id],["City",d.city],["Housing Need Score",d.score],
-          ["CES Percentile",d.ces],["Poverty Percentile",d.poverty],["Income Percentile",d.income],
+          ["Pollution Burden Percentile",d.pollution],["Poverty Percentile",d.poverty],["Income Percentile",d.income],
           ["Rent Burden Percentile",d.rent],["Affordable Units",d.units],["Programs",d.programs],
           ["Underserved",d.underserved ? "Yes" : "No"]]);
         l.bindTooltip(content,{sticky:true});
@@ -418,6 +420,9 @@ def main():
 
 .layer-controls {
     position: fixed;
+    max-height: calc(100vh - 64px);
+    overflow-y: auto;
+    z-index: 1000;
     top: 20px;
     right: 20px;
     z-index: 1000;
@@ -545,13 +550,31 @@ def main():
     text-align: center;
     line-height: 1.4;
 }
+.map-guide {
+    border-top: 1px solid var(--color-border);
+    margin-top: 12px;
+    padding-top: 10px;
+    max-width: 310px;
+    color: var(--color-text);
+    font-size: 13px;
+    line-height: 1.5;
+}
+.map-guide summary { font-weight: 600; cursor: pointer; }
+.map-guide p { margin: 8px 0; }
+.map-guide .formula {
+    background: #f1f4f6;
+    border-radius: 5px;
+    padding: 8px;
+    font-weight: 600;
+}
+.map-guide a { color: #1a5276; }
 </style>
 <div class="layer-controls">
     <h4>Map Layers</h4>
     <div class="layer-toggle">
         <input type="checkbox" id="toggle-choropleth" checked onchange="toggleLayer(0, this.checked)">
         <div class="color-indicator" style="background: linear-gradient(135deg, #e8f5e9 0%, #ef5350 100%);"></div>
-        <label for="toggle-choropleth">Housing Need × CES 5.0</label>
+        <label for="toggle-choropleth">Housing Need × Pollution Burden</label>
     </div>
     <div class="layer-toggle">
         <input type="checkbox" id="toggle-circles" checked onchange="toggleLayer(1, this.checked)">
@@ -568,34 +591,84 @@ def main():
         <div class="legend-title">Bivariate Legend</div>
         <table>
             <tr>
-                <th class="axis-label">CES 5.0 ↓<br>Need →</th>
+                <th class="axis-label">Pollution Burden ↓<br>Need →</th>
                 <th>Low Need</th>
                 <th>Med Need</th>
                 <th>High Need</th>
             </tr>
             <tr>
-                <td class="axis-label">Low CES</td>
+                <td class="axis-label">Low Pollution</td>
                 <td class="color-cell" style="background: #e8f5e9;"></td>
                 <td class="color-cell" style="background: #a5d6a7;"></td>
                 <td class="color-cell" style="background: #66bb6a;"></td>
             </tr>
             <tr>
-                <td class="axis-label">Med CES</td>
+                <td class="axis-label">Med Pollution</td>
                 <td class="color-cell" style="background: #fff9c4;"></td>
                 <td class="color-cell" style="background: #ffeb3b;"></td>
                 <td class="color-cell" style="background: #fdd835;"></td>
             </tr>
             <tr>
-                <td class="axis-label">High CES</td>
+                <td class="axis-label">High Pollution</td>
                 <td class="color-cell" style="background: #ffccbc;"></td>
                 <td class="color-cell" style="background: #ff8a65;"></td>
                 <td class="color-cell" style="background: #ef5350;"></td>
             </tr>
         </table>
         <div class="legend-note">
-            Green = Low burden/need · Red = High burden/need
+            Color = Pollution Burden · Shade = Housing need
         </div>
     </div>
+    <details class="map-guide" open>
+        <summary>About this map</summary>
+        <p>The Orange County Housing Need &amp; Pollution Burden Map compares
+        CalEnviroScreen (CES) 5.0 Pollution Burden Percentile with the Housing Need Indicator by census tract.
+        Orange circles show affordable units.</p>
+        <p>Green represents lower, yellow medium, and red higher Pollution Burden Percentile.
+        Pollution Burden Percentile is the environmental axis. Overall CES is not used
+        because its score also incorporates population characteristics.</p>
+        <p>The Housing Need Indicator uses Census housing data, including rent burden,
+        household income, and poverty. Within each color family, lighter shades
+        show lower housing need and more vivid shades show higher need.</p>
+        <p><strong>How the Housing Need Score was created</strong></p>
+        <p class="formula">Need score = 0.40 × Rent burden + 0.25 × (1 − Income percentile)
+        + 0.35 × Poverty percentile</p>
+        <p>Inputs are on a 0–1 scale. Rent burden receives the largest weight
+        because it reflects housing costs relative to income. Poverty captures
+        economic hardship, and the income percentile is reversed so lower
+        incomes increase the score. The weights reflect the priorities of this
+        indicator. Higher scores signal greater housing need.</p>
+        <p>Need scores are grouped into three equal-sized categories for the map.
+        Keeping income and poverty in the housing need axis while using Pollution
+        Burden Percentile for the environmental axis reduces overlap between axes.</p>
+        <p><strong>Weight sensitivity check</strong></p>
+        <p>For 595 tracts, I recalculated the score with four alternatives and
+        reclassified each result into thirds. Equal weights kept 92.8% of
+        tracts in the same need category (43 changed). Giving rent burden 50%
+        kept 95.1% (29 changed). Giving poverty 50% kept 90.4% (57 changed).
+        Giving income 40% kept 89.7% (61 changed). Spearman rank correlations
+        with the published scores ranged from 0.980 to 0.995.</p>
+        <p>The broad ranking is stable across these alternatives, while some
+        tract classifications depend on the weights. These illustrative
+        alternatives do not establish one uniquely correct weighting scheme.</p>
+        <p>Larger orange circles represent more affordable units in a tract.
+        Smaller circles represent fewer units. Circles are placed at tract centers.</p>
+        <p><strong>How the bivariate score is calculated</strong></p>
+        <p class="formula">Bivariate bin = 3 × Pollution Burden bin + Need bin</p>
+        <p>Pollution Burden percentile is grouped into low (&lt;33.33), medium
+        (33.33–&lt;66.67), and high (≥66.67). Need scores are grouped into three equal-sized
+        categories. Each bin is coded 0 for low, 1 for medium, or 2 for high.
+        The resulting value ranges from 0 to 8 and selects a cell in the legend.</p>
+        <p><strong>Sources</strong></p>
+        <p><a href="https://oehha.ca.gov/calenviroscreen" target="_blank" rel="noopener">CalEnviroScreen 5.0</a>
+        (including the <a href="https://data.ca.gov/@california-office-of-environmental-health-hazard-assessment/calenviroscreen-5-0" target="_blank" rel="noopener">official results dataset</a>)
+        and Census housing data.</p>
+        <p>Affordable unit counts are compiled from the
+        <a href="https://housing.oc.gov/page/affordable-housing-rental-list" target="_blank" rel="noopener">OC Affordable Rental Housing List</a>
+        and the
+        <a href="https://www.treasurer.ca.gov/ctcac/history" target="_blank" rel="noopener">California Tax Credit Allocation Committee project lists</a>
+        (1989–2025 YTD).</p>
+    </details>
 </div>
 
 '''
