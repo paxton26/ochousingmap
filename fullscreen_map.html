@@ -322,6 +322,25 @@
         <p>The broad ranking is stable across these alternatives, while some
         tract classifications depend on the weights. These illustrative
         alternatives do not establish one uniquely correct weighting scheme.</p>
+        <p><strong>Pollution weighting sensitivity check</strong></p>
+        <p>I compared two combined scores using the same 595 tracts: (1) equal
+        weights for rent burden, inverse income percentile, poverty percentile,
+        and Pollution Burden percentile (25% each); and (2) a 50/50 split between
+        the existing Housing Need Score and Pollution Burden percentile. Inputs
+        were normalized to 0–1, and each score was ranked into three nearly equal
+        groups to match the map. 462 tracts (77.6%) stayed in the same group,
+        133 changed groups, and 62 changed whether they were in the high group.
+        The rankings had a Spearman correlation of 0.933.</p>
+        <p class="formula">Equal-four = 0.25 × Rent burden + 0.25 × (1 − Income percentile)
+        + 0.25 × Poverty percentile + 0.25 × Pollution Burden percentile</p>
+        <p class="formula">Balanced-domain = 0.50 × Housing Need Score
+        + 0.50 × Pollution Burden percentile</p>
+        <p>Equal weights on four indicators give socioeconomic need 75% of the
+        total weight and pollution 25%. The 50/50 domain model gives the full
+        socioeconomic score half and pollution half. The map keeps these as
+        separate axes; these combined scores are a sensitivity check. If
+        “fourths” means four percentile categories, that would require a 4×4
+        legend instead of the current 3×3 legend.</p>
         <p>Larger orange circles represent more affordable units in a tract.
         Smaller circles represent fewer units. Circles are placed at tract centers.</p>
         <p><strong>How the bivariate score is calculated</strong></p>

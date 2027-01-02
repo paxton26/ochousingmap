@@ -34,6 +34,11 @@ full_guide = """
 <p>Inputs use a 0–1 scale. Rent burden receives the largest weight because it captures housing costs relative to income. Poverty reflects economic hardship. Income is reversed so lower incomes increase the score. The weights reflect the priorities of this indicator. Higher scores indicate greater housing need. This keeps socioeconomic measures in the housing need axis and uses CES Pollution Burden Percentile for the environmental axis, reducing overlap between the two axes.</p>
 <p><strong>Weight sensitivity check</strong></p>
 <p>For 595 tracts, four alternatives kept 89.7%–95.1% in the same need category. Spearman rank correlations with the published scores ranged from 0.980 to 0.995. The broad ranking is stable, while some tract classifications depend on the weights.</p>
+<p><strong>Pollution weighting sensitivity check</strong></p>
+<p>I compared two combined scores using the same 595 tracts: (1) equal weights for rent burden, inverse income percentile, poverty percentile, and Pollution Burden percentile (25% each); and (2) a 50/50 split between the existing Housing Need Score and Pollution Burden percentile. Inputs were normalized to 0–1, and each score was ranked into three nearly equal groups to match the map. 462 tracts (77.6%) stayed in the same group, 133 changed groups, and 62 changed whether they were in the high group. The rankings had a Spearman correlation of 0.933.</p>
+<p><strong>Equal-four score</strong> = 0.25 × Rent burden + 0.25 × (1 − Income percentile) + 0.25 × Poverty percentile + 0.25 × Pollution Burden percentile</p>
+<p><strong>Balanced-domain score</strong> = 0.50 × Housing Need Score + 0.50 × Pollution Burden percentile</p>
+<p>Equal weights on four indicators give socioeconomic need 75% of the total weight and pollution 25%. The 50/50 domain model gives the full socioeconomic score half and pollution half. The map keeps these as separate axes; these combined scores are a sensitivity check. If “fourths” means four percentile categories, that would require a 4×4 legend instead of the current 3×3 legend.</p>
 <p>Larger orange circles represent more affordable units in a tract. Circles are placed at tract centers.</p>
 <p><strong>How the bivariate score is calculated</strong></p>
 <p><strong>Bivariate bin = 3 × Pollution Burden bin + Need bin</strong></p>
